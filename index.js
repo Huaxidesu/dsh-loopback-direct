@@ -2,13 +2,16 @@
  * dsh-loopback-direct — Host half.
  *
  * 职责：
- *  1. 状态路由：/plugins/dsh-loopback-direct/status（诊断和升级监护）
- *  2. 动作路由：/plugins/dsh-loopback-direct/action（patch / revert / verify）
+ *  1. 状态路由：/plugins/dsh-loopback-direct/status（诊断、升级监护、当前模式）
+ *  2. 动作路由：/plugins/dsh-loopback-direct/action（patch / revert / verify / saveConfig / restartProxy）
  *  3. 更新检查：/plugins/dsh-loopback-direct/release（只读）
  *
- * ★ 本插件不参与运行时转发：真正的分流由 billion-context 转发器自己完成。
- *   我们只负责「发现 → 打补丁 → 让转发器确认 → 可回滚」这一整套可维护流程。
- * ★ 不强制依赖任何宿主服务；webServer 缺失时插件照常加载，只是没有 HTTP 面。
+ * 两种模式，按 billion-context 在不在自动切换：
+ *  - patch   ：有转发器 → 给它打一行回环分流补丁（本插件不碰网络）
+ *  - builtin ：没有转发器 → 本插件自己起正向代理接管出站（见 lib/server.js）
+ *
+ * ★ 不强制依赖任何宿主服务；webServer 缺失时插件照常加载，内置代理也照常工作，
+ *   只是没有 HTTP 管理面。
  */
 
 export const inject = []
@@ -36,6 +39,13 @@ import {
   stateDir,
 } from './lib/core.js'
 import { createReleaseChecker, describeRelease } from './lib/release.js'
+import { createProxyServer } from './lib/server.js'
+import {
+  proxyLogFile,
+  readProxyConfig,
+  redactUpstream,
+  writeProxyConfig,
+} from './lib/proxy.js'
 
 const NAME = 'dsh-loopback-direct'
 const STATUS_PATH = `/plugins/${NAME}/status`
@@ -53,6 +63,56 @@ const HEAL_INTERVAL_MS = 30 * 1000
  */
 const guard = { lastHeal: undefined, lastAt: 0, healedCount: 0 }
 const statCache = new Map()
+
+/**
+ * 内置代理的运行时状态（模块级）。
+ *  - server : createProxyServer() 的实例，未运行时为 null
+ *  - port   : 实际监听端口（配置写 0 时由系统分配）
+ *  - error  : 最近一次启动失败的原因（EADDRINUSE 等），不抛给宿主
+ */
+const builtin = { server: null, port: 0, error: undefined, startedAt: undefined }
+
+/** 有 billion-context 就打补丁；没有就由内置代理接管（需用户显式启用）。 */
+function currentMode (report) {
+  const found = Boolean(report && report.install && report.install.found)
+  if (found) return 'patch'
+  const { config } = readProxyConfig(process.env)
+  return config.enabled ? 'builtin' : 'none'
+}
+
+async function stopBuiltin () {
+  if (!builtin.server) return
+  const server = builtin.server
+  builtin.server = null
+  builtin.port = 0
+  builtin.startedAt = undefined
+  try { await server.close() } catch { /* 关闭失败不影响插件 */ }
+  console.log(`[${NAME}] 内置代理已停止`)
+}
+
+/** 启动内置代理；已在运行且配置未变时直接返回当前端口。 */
+async function startBuiltin (reason) {
+  const { config } = readProxyConfig(process.env)
+  if (!config.enabled) {
+    await stopBuiltin()
+    return { ok: false, reason: 'disabled' }
+  }
+  await stopBuiltin()
+  try {
+    const instance = createProxyServer({ config, logFile: proxyLogFile(process.env) })
+    const port = await instance.listen()
+    builtin.server = instance
+    builtin.port = port
+    builtin.error = undefined
+    builtin.startedAt = new Date().toISOString()
+    console.log(`[${NAME}] 内置代理已启动：${config.listenHost}:${port}（${reason}）`)
+    return { ok: true, port, host: config.listenHost }
+  } catch (error) {
+    builtin.error = String(error && error.message ? error.message : error)
+    console.warn(`[${NAME}] 内置代理启动失败：${builtin.error}`)
+    return { ok: false, reason: 'listen-failed', error: builtin.error }
+  }
+}
 
 /**
  * 跑一次版本守卫：billion-context 被升级 → dist/index.js 换成未打补丁的新源码 → 自动重新打。
@@ -207,9 +267,30 @@ export async function buildStatus () {
   const previousVersion = (heal !== undefined && heal.versionChanged === true)
     ? heal.previousVersion
     : ((inst && inst.previousVersion) ?? (heal !== undefined ? heal.previousVersion : undefined))
+  const mode = currentMode(report)
+  // 模式切回 patch 时把内置代理收掉，避免两条路径同时接管出站。
+  if (mode === 'patch' && builtin.server) await stopBuiltin()
+  const proxyConfig = readProxyConfig(process.env)
   return {
     ok: true,
     plugin: NAME,
+    mode,
+    builtin: {
+      running: Boolean(builtin.server),
+      host: proxyConfig.config.listenHost,
+      port: builtin.port || null,
+      error: builtin.error ?? null,
+      startedAt: builtin.startedAt ?? null,
+      enabled: proxyConfig.config.enabled,
+      upstream: redactUpstream(proxyConfig.config.upstream),
+      bypass: proxyConfig.config.bypass,
+      configuredPort: proxyConfig.config.port,
+      configFile: proxyConfig.file,
+      configExists: proxyConfig.exists,
+      configError: proxyConfig.configError ?? null,
+      problems: proxyConfig.problems ?? [],
+      logFile: proxyLogFile(process.env),
+    },
     knownVersionNote: KNOWN_VERSION_NOTE,
     forwarder: report.forwarder ?? null,
     install: inst ?? null,
@@ -300,7 +381,9 @@ function registerActionRoute (ctx) {
         if (action === 'patch') return sendJson(res, 200, doPatch())
         if (action === 'revert') return sendJson(res, 200, doRevert())
         if (action === 'verify') return sendJson(res, 200, await doVerify())
-        return sendJson(res, 400, { error: 'action must be patch, revert or verify' })
+        if (action === 'saveConfig') return sendJson(res, 200, await doSaveConfig(body && body.config))
+        if (action === 'restartProxy') return sendJson(res, 200, await doRestartProxy())
+        return sendJson(res, 400, { error: 'action must be patch, revert, verify, saveConfig or restartProxy' })
       } catch (error) {
         sendJson(res, 500, { error: String(error && error.message ? error.message : error) })
       }
@@ -357,6 +440,51 @@ function doRevert () {
     statCache.delete(located.entry)
   }
   return { ok: true, changed: result.changed, reason: result.reason, before: result.before, after: result.after, backups: result.backups, restartRequired: result.changed }
+}
+
+/**
+ * 保存内置代理配置。
+ *
+ * 语义：patch 语义合并 → 落盘 → 按新模式重启监听。
+ *  - 有 billion-context 时只落盘不监听（避免与补丁模式双跑）；
+ *  - 没有时按 enabled 决定起停。
+ */
+async function doSaveConfig (patch) {
+  if (!patch || typeof patch !== 'object') return { ok: false, reason: 'config-missing' }
+  const written = writeProxyConfig(patch, process.env)
+  if (!written.ok) return { ok: false, reason: 'write-failed', error: written.error }
+  const report = diagnose(process.env)
+  const mode = currentMode(report)
+  let started
+  if (mode === 'patch') {
+    await stopBuiltin()
+    started = { ok: false, reason: 'patch-mode' }
+  } else if (written.config.enabled) {
+    started = await startBuiltin('save-config')
+  } else {
+    await stopBuiltin()
+    started = { ok: false, reason: 'disabled' }
+  }
+  return {
+    ok: true,
+    config: { ...written.config, upstream: redactUpstream(written.config.upstream) },
+    problems: written.problems,
+    file: written.file,
+    mode,
+    builtin: started,
+  }
+}
+
+/** 手动重启内置代理（配置没改但端口异常时用）。 */
+async function doRestartProxy () {
+  const report = diagnose(process.env)
+  const mode = currentMode(report)
+  if (mode === 'patch') {
+    await stopBuiltin()
+    return { ok: false, reason: 'patch-mode' }
+  }
+  const result = await startBuiltin('manual-restart')
+  return { ...result, mode }
 }
 
 async function doVerify () {
@@ -422,6 +550,20 @@ async function doVerify () {
 
 /** Cordis 插件入口。 */
 export function apply (ctx) {
+  // 内置代理不依赖 webServer：没有 HTTP 管理面时它照样能接管出站。
+  // 有 billion-context 时 currentMode 会返回 patch，这里自然不启动。
+  let disposed = false
+  try {
+    const report = diagnose(process.env)
+    if (currentMode(report) === 'builtin') {
+      startBuiltin('plugin-load').catch(() => { /* 启动失败已记进 builtin.error */ })
+    }
+  } catch { /* 诊断失败不影响插件加载 */ }
+  try {
+    ctx.effect(() => () => { disposed = true; return stopBuiltin() })
+  } catch { /* 宿主没有 effect 时退化为进程退出释放 */ }
+  void disposed
+
   ctx.inject(['webServer'], (serverCtx) => {
     registerStatusRoute(serverCtx)
     registerActionRoute(serverCtx)

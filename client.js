@@ -82,6 +82,33 @@ window.__ModuleLoader__.load({
       releaseNotes: '查看发布说明',
       releaseZip: '下载离线安装包（ZIP）',
       releaseZipHint: '可以把 ZIP 发给另一台机器。解压后按内附说明安装。',
+      modeLabel: '当前模式',
+      modePatch: '补丁模式（billion-context 转发器）',
+      modeBuiltin: '内置代理（由本插件接管）',
+      modeNone: '未接管',
+      builtinTitle: '内置代理',
+      builtinIntro: '没装 billion-context 时，本插件自己当代理：回环地址永远直连，其余按下面的规则决定直连还是走上游。',
+      builtinRunning: '正在监听',
+      builtinStopped: '未监听',
+      builtinEnable: '启用内置代理',
+      builtinUpstream: '上游代理地址',
+      builtinUpstreamHint: '留空表示全部直连。支持 http:// https:// socks5://，例如 http://127.0.0.1:7890',
+      builtinBypass: '分流直连规则',
+      builtinBypassHint: '一行一条：精确域名、*.example.com 通配、10.0.0.0/8 网段。回环地址始终直连，不用写。',
+      builtinPort: '监听端口',
+      builtinPortHint: '0 表示由系统分配；填固定端口时，本机模型要指向这个端口。',
+      builtinSave: '保存',
+      builtinRestart: '重启代理',
+      builtinSaving: '正在保存…',
+      builtinRestarting: '正在重启…',
+      builtinListen: '实际监听',
+      builtinConfigFile: '配置文件',
+      builtinSaved: '已保存',
+      builtinProblemUpstream: '上游地址无效，已按未配置处理',
+      builtinProblemHost: '监听地址只允许回环，已改回 127.0.0.1',
+      builtinProblemPort: '端口超出范围，已改为自动分配',
+      builtinListenFailed: '监听失败',
+      builtinPatchModeHint: 'billion-context 已安装，当前走补丁模式，内置代理不会启动。',
     }
 
     const en = {
@@ -147,6 +174,33 @@ window.__ModuleLoader__.load({
       releaseNotes: 'View release notes',
       releaseZip: 'Download the offline ZIP',
       releaseZipHint: 'To install on another computer, extract the ZIP and follow the included guide.',
+      modeLabel: 'Mode',
+      modePatch: 'Patch mode (billion-context forwarder)',
+      modeBuiltin: 'Built-in proxy (this plugin)',
+      modeNone: 'Not engaged',
+      builtinTitle: 'Built-in proxy',
+      builtinIntro: 'Without billion-context, this plugin acts as the proxy itself: loopback stays direct, everything else follows the rules below.',
+      builtinRunning: 'Listening',
+      builtinStopped: 'Not listening',
+      builtinEnable: 'Enable built-in proxy',
+      builtinUpstream: 'Upstream proxy',
+      builtinUpstreamHint: 'Empty means direct for everything. http:// https:// socks5:// are accepted, e.g. http://127.0.0.1:7890',
+      builtinBypass: 'Direct-bypass rules',
+      builtinBypassHint: 'One per line: exact host, *.example.com wildcard, or 10.0.0.0/8 CIDR. Loopback is always direct.',
+      builtinPort: 'Listen port',
+      builtinPortHint: '0 lets the system pick. With a fixed port, point the local model at it.',
+      builtinSave: 'Save',
+      builtinRestart: 'Restart proxy',
+      builtinSaving: 'Saving…',
+      builtinRestarting: 'Restarting…',
+      builtinListen: 'Listening on',
+      builtinConfigFile: 'Config file',
+      builtinSaved: 'Saved',
+      builtinProblemUpstream: 'Invalid upstream address; treated as not configured',
+      builtinProblemHost: 'Listen host must be loopback; reset to 127.0.0.1',
+      builtinProblemPort: 'Port out of range; switched to automatic',
+      builtinListenFailed: 'Failed to listen',
+      builtinPatchModeHint: 'billion-context is installed, so patch mode is active and the built-in proxy stays off.',
     }
 
     const S = {
@@ -193,6 +247,28 @@ window.__ModuleLoader__.load({
       }),
       actions: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
       hint: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 },
+      field: { display: 'flex', flexDirection: 'column', gap: '4px' },
+      fieldLabel: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+      input: {
+        fontSize: '13px',
+        padding: '6px 9px',
+        borderRadius: '8px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      },
+      textarea: {
+        fontSize: '13px',
+        padding: '6px 9px',
+        borderRadius: '8px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        minHeight: '64px',
+        resize: 'vertical',
+      },
       err: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', whiteSpace: 'pre-wrap' },
     }
 
@@ -276,6 +352,9 @@ window.__ModuleLoader__.load({
             h(Badge, { tone: f.confirmed ? 'ok' : f.patched ? 'warn' : 'bad' },
               f.confirmed ? t('confirmed') : t('notConfirmed')),
             healed ? h(Badge, { tone: 'warn' }, t('upgraded')) : null),
+          h(Row, { label: t('modeLabel') },
+            h(Badge, { tone: status.mode === 'patch' ? 'ok' : status.mode === 'builtin' ? 'ok' : 'warn' },
+              status.mode === 'patch' ? t('modePatch') : status.mode === 'builtin' ? t('modeBuiltin') : t('modeNone'))),
           h(Row, { label: t('forwarder') },
             status.forwarder
               ? `${status.forwarder.origin}${status.forwarder.pid ? `  pid=${status.forwarder.pid}` : ''}`
@@ -314,6 +393,10 @@ window.__ModuleLoader__.load({
           hints.length > 0 ? h('div', { style: S.hint }, hints.join(' ')) : null,
           error ? h('div', { style: S.err }, error) : null),
 
+        status.mode === 'patch'
+          ? h('div', { style: S.hint }, t('builtinPatchModeHint'))
+          : h(BuiltinCard, { api, t, status, onChanged: load }),
+
         verify ? h('div', { style: S.card },
           h('div', { style: S.row }, h('strong', { style: S.val }, t('verifyResult'))),
           verify.ok === false
@@ -339,6 +422,134 @@ window.__ModuleLoader__.load({
 
         h('div', { style: S.hint }, t('releaseSettings')),
         h('div', { style: S.hint }, t('cli')))
+    }
+
+    /**
+     * 内置代理设置卡。
+     *
+     * 只在「没有 billion-context」时出现：有转发器时这整块没有意义，
+     * 还会让用户以为两条路径都在跑。
+     */
+    function BuiltinCard({ api, t, status, onChanged }) {
+      const info = status && status.builtin ? status.builtin : {}
+      const [enabled, setEnabled] = useState(Boolean(info.enabled))
+      const [upstream, setUpstream] = useState(info.upstream || '')
+      const [bypass, setBypass] = useState((info.bypass || []).join('\n'))
+      const [port, setPort] = useState(String(info.configuredPort ?? 0))
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      const [saved, setSaved] = useState(false)
+
+      // 状态刷新后同步表单，避免显示上一次保存前的值。
+      useEffect(() => {
+        setEnabled(Boolean(info.enabled))
+        setUpstream(info.upstream || '')
+        setBypass((info.bypass || []).join('\n'))
+        setPort(String(info.configuredPort ?? 0))
+      }, [info.enabled, info.upstream, info.configuredPort, (info.bypass || []).join('\n')])
+
+      const save = useCallback(async () => {
+        setBusy('save')
+        setError('')
+        try {
+          const result = await api.action('saveConfig', {
+            enabled,
+            upstream,
+            bypass: bypass.split('\n').map(line => line.trim()).filter(Boolean),
+            port: Number(port) || 0,
+          })
+          if (result && result.ok === false) setError(result.error || result.reason || 'save-failed')
+          else setSaved(true)
+          if (onChanged) await onChanged()
+        } catch (err) {
+          setError(String(err && err.message ? err.message : err))
+        } finally {
+          setBusy('')
+        }
+      }, [api, enabled, upstream, bypass, port, onChanged])
+
+      const restart = useCallback(async () => {
+        setBusy('restart')
+        setError('')
+        try {
+          const result = await api.action('restartProxy')
+          if (result && result.ok === false && result.error) setError(result.error)
+          if (onChanged) await onChanged()
+        } catch (err) {
+          setError(String(err && err.message ? err.message : err))
+        } finally {
+          setBusy('')
+        }
+      }, [api, onChanged])
+
+      const problemText = {
+        'upstream-not-a-url': t('builtinProblemUpstream'),
+        'upstream-protocol-unsupported': t('builtinProblemUpstream'),
+        'upstream-host-missing': t('builtinProblemUpstream'),
+        'upstream-port-invalid': t('builtinProblemUpstream'),
+        'upstream-must-be-string': t('builtinProblemUpstream'),
+        'listen-host-must-be-loopback': t('builtinProblemHost'),
+        'port-out-of-range': t('builtinProblemPort'),
+      }
+      const problems = (info.problems || []).map(code => problemText[code] || code)
+
+      return h('div', { style: S.card },
+        h('div', { style: S.row },
+          h('strong', { style: S.val }, t('builtinTitle')),
+          h(Badge, { tone: info.running ? 'ok' : 'warn' }, info.running ? t('builtinRunning') : t('builtinStopped'))),
+        h('div', { style: S.hint }, t('builtinIntro')),
+        info.running
+          ? h(Row, { label: t('builtinListen') }, `${info.host || '127.0.0.1'}:${info.port}`)
+          : null,
+        info.error ? h('div', { style: S.err }, `${t('builtinListenFailed')}: ${info.error}`) : null,
+
+        h('label', { style: S.row },
+          h('input', {
+            type: 'checkbox',
+            checked: enabled,
+            onChange: (event) => setEnabled(Boolean(event.target.checked)),
+          }),
+          h('span', { style: S.val }, t('builtinEnable'))),
+
+        h('div', { style: S.field },
+          h('span', { style: S.fieldLabel }, t('builtinUpstream')),
+          h('input', {
+            style: S.input,
+            value: upstream,
+            placeholder: 'http://127.0.0.1:7890',
+            onChange: (event) => { setUpstream(event.target.value); setSaved(false) },
+          }),
+          h('span', { style: S.hint }, t('builtinUpstreamHint'))),
+
+        h('div', { style: S.field },
+          h('span', { style: S.fieldLabel }, t('builtinBypass')),
+          h('textarea', {
+            style: S.textarea,
+            value: bypass,
+            onChange: (event) => { setBypass(event.target.value); setSaved(false) },
+          }),
+          h('span', { style: S.hint }, t('builtinBypassHint'))),
+
+        h('div', { style: S.field },
+          h('span', { style: S.fieldLabel }, t('builtinPort')),
+          h('input', {
+            style: S.input,
+            value: port,
+            inputMode: 'numeric',
+            onChange: (event) => { setPort(event.target.value); setSaved(false) },
+          }),
+          h('span', { style: S.hint }, t('builtinPortHint'))),
+
+        h('div', { style: S.actions },
+          h('button', { style: S.btn(true), disabled: Boolean(busy), onClick: save },
+            busy === 'save' ? t('builtinSaving') : t('builtinSave')),
+          h('button', { style: S.btn(false), disabled: Boolean(busy), onClick: restart },
+            busy === 'restart' ? t('builtinRestarting') : t('builtinRestart'))),
+
+        saved ? h('div', { style: S.hint }, t('builtinSaved')) : null,
+        problems.length > 0 ? h('div', { style: S.hint }, problems.join('；')) : null,
+        info.configFile ? h(Row, { label: t('builtinConfigFile') }, info.configFile) : null,
+        error ? h('div', { style: S.err }, error) : null)
     }
 
     function ReleaseTab({ api, t, update, useRemoteAccess }) {
@@ -408,12 +619,12 @@ window.__ModuleLoader__.load({
           if (!response.ok) throw new Error(`status ${response.status}`)
           return response.json()
         },
-        async action(action) {
+        async action(action, config) {
           const response = await fetch(ACTION_URL, {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action }),
+            body: JSON.stringify(config === undefined ? { action } : { action, config }),
           })
           if (!response.ok) {
             const text = await response.text().catch(() => '')

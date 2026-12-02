@@ -1,7 +1,7 @@
 {
   "name": "dsh-loopback-direct",
   "version": "1.2.2",
-  "description": "让 DSH 的 WorkBuddy 等本机模型在开启手动代理后仍然直连：给 billion-context 转发器的第二跳补上回环地址分流",
+  "description": "让 DSH 的 WorkBuddy 等本机模型在开启手动代理后仍然直连：有 billion-context 时给它补上回环分流，没有时由插件自己当代理（可配上游与分流规则）",
   "type": "module",
   "license": "MIT",
   "author": "Huaxidesu",
@@ -61,6 +61,6 @@
     }
   },
   "scripts": {
-    "test": "node test/core.test.js && node test/release.test.js && node test/host.test.js"
+    "test": "node test/core.test.js && node test/proxy.test.js && node test/release.test.js && node test/host.test.js"
   }
 }

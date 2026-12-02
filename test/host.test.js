@@ -92,7 +92,7 @@ try {
 
   response = await action('unknown')
   assert.equal(response.status, 400)
-  assert.match((await response.json()).error, /patch, revert or verify/)
+  assert.match((await response.json()).error, /patch, revert, verify, saveConfig or restartProxy/)
   response = await action('verify')
   assert.equal(response.status, 200)
   const verification = await response.json()
